@@ -5,79 +5,122 @@ description: Post tweets, search Twitter/X, fetch mentions, manage threads, like
 
 # Twitter / X
 
-Interacts with X (Twitter) via API v2. Supports read operations with Bearer Token and write operations with OAuth 1.0a.
+Use `scripts/twitter_tools.py` for direct X API v2 workflows from OpenClaw. The script is stdlib-only and supports reads with a bearer token plus writes with OAuth 1.0a user credentials.
 
-## Structuring This Skill
+## Credentials
 
-[TODO: Choose the structure that best fits this skill's purpose. Common patterns:
+Store credentials in the shell or OpenClaw runtime environment. Never paste real tokens into chat, committed files, logs, screenshots, or issue reports.
 
-**1. Workflow-Based** (best for sequential processes)
-- Works well when there are clear step-by-step procedures
-- Example: DOCX skill with "Workflow Decision Tree" -> "Reading" -> "Creating" -> "Editing"
-- Structure: ## Overview -> ## Workflow Decision Tree -> ## Step 1 -> ## Step 2...
+Public read commands require:
 
-**2. Task-Based** (best for tool collections)
-- Works well when the skill offers different operations/capabilities
-- Example: PDF skill with "Quick Start" -> "Merge PDFs" -> "Split PDFs" -> "Extract Text"
-- Structure: ## Overview -> ## Quick Start -> ## Task Category 1 -> ## Task Category 2...
+- `TWITTER_BEARER_TOKEN`
 
-**3. Reference/Guidelines** (best for standards or specifications)
-- Works well for brand guidelines, coding standards, or requirements
-- Example: Brand styling with "Brand Guidelines" -> "Colors" -> "Typography" -> "Features"
-- Structure: ## Overview -> ## Guidelines -> ## Specifications -> ## Usage...
+Authenticated-user reads and write commands require:
 
-**4. Capabilities-Based** (best for integrated systems)
-- Works well when the skill provides multiple interrelated features
-- Example: Product Management with "Core Capabilities" -> numbered capability list
-- Structure: ## Overview -> ## Core Capabilities -> ### 1. Feature -> ### 2. Feature...
+- `TWITTER_API_KEY`
+- `TWITTER_API_SECRET`
+- `TWITTER_ACCESS_TOKEN`
+- `TWITTER_ACCESS_SECRET`
 
-Patterns can be mixed and matched as needed. Most skills combine patterns (e.g., start with task-based, add workflow for complex operations).
+If a required credential is missing, stop and return the script's setup guidance. Do not invent credentials or ask the user to expose secrets in plain text.
 
-Delete this entire "Structuring This Skill" section when done - it's just guidance.]
+## Safety Rules
 
-## [TODO: Replace with the first main section based on chosen structure]
+Before any visible or state-changing command, show the exact account context, target, action, text, media path, reply target, or tweet ID and wait for explicit user confirmation. This applies to `post-tweet`, `post-thread`, `like`, `retweet`, `bookmark`, and `delete`.
 
-[TODO: Add content here. See examples in existing skills:
-- Code samples for technical skills
-- Decision trees for complex workflows
-- Concrete examples with realistic user requests
-- References to scripts/templates/references as needed]
+For posting and thread creation, show the final text exactly as it will be sent. Do not silently truncate, rewrite, add hashtags, add mentions, add links, or attach media that the user did not approve.
 
-## Resources (optional)
+For reads that may reveal private or account-scoped data, such as mentions or the authenticated user profile, confirm the user owns or is authorized to access the account before displaying results.
 
-Create only the resource directories this skill actually needs. Delete this section if no resources are required.
+Keep searches narrow by default. Use small `--max-results` values for exploratory requests and ask before expanding a query or collecting larger result sets.
 
-### scripts/
-Executable code (Python/Bash/etc.) that can be run directly to perform specific operations.
+## Direct API Workflow
 
-**Examples from other skills:**
-- PDF skill: `fill_fillable_fields.py`, `extract_form_field_info.py` - utilities for PDF manipulation
-- DOCX skill: `document.py`, `utilities.py` - Python modules for document processing
+Run commands from the repository root.
 
-**Appropriate for:** Python scripts, shell scripts, or any executable code that performs automation, data processing, or specific operations.
+Search recent tweets:
 
-**Note:** Scripts may be executed without loading into context, but can still be read by Codex for patching or environment adjustments.
+```bash
+python3 scripts/twitter_tools.py search "openclaw lang:en" --max-results 10
+```
 
-### references/
-Documentation and reference material intended to be loaded into context to inform Codex's process and thinking.
+Look up a user profile:
 
-**Examples from other skills:**
-- Product management: `communication.md`, `context_building.md` - detailed workflow guides
-- BigQuery: API reference documentation and query examples
-- Finance: Schema documentation, company policies
+```bash
+python3 scripts/twitter_tools.py user --username openclaw
+```
 
-**Appropriate for:** In-depth documentation, API references, database schemas, comprehensive guides, or any detailed information that Codex should reference while working.
+Fetch mentions for the authenticated account:
 
-### assets/
-Files not intended to be loaded into context, but rather used within the output Codex produces.
+```bash
+python3 scripts/twitter_tools.py mentions --max-results 10
+```
 
-**Examples from other skills:**
-- Brand styling: PowerPoint template files (.pptx), logo files
-- Frontend builder: HTML/React boilerplate project directories
-- Typography: Font files (.ttf, .woff2)
+Post a tweet after confirmation:
 
-**Appropriate for:** Templates, boilerplate code, document templates, images, icons, fonts, or any files meant to be copied or used in the final output.
+```bash
+python3 scripts/twitter_tools.py post-tweet "Hello from OpenClaw"
+```
 
----
+Post a thread after confirming each line:
 
-**Not every skill requires all three types of resources.**
+```bash
+python3 scripts/twitter_tools.py post-thread --file thread.txt
+```
+
+Delete a tweet only after confirming the authenticated account owns it:
+
+```bash
+python3 scripts/twitter_tools.py delete "1234567890"
+```
+
+## Command Map
+
+| User request | Command |
+|---|---|
+| Search X/Twitter | `search "<query>" --max-results 10` |
+| Get mentions | `mentions --max-results 10` |
+| Get user profile | `user --username <handle>` |
+| Get followers or following | `followers --username <handle> --type followers` |
+| Post a tweet | `post-tweet "<text>"` |
+| Reply to a tweet | `post-tweet "<text>" --reply-to <tweet_id>` |
+| Post a thread | `post-thread --file <path>` or `post-thread --texts ...` |
+| Like a tweet | `like <tweet_id>` |
+| Retweet | `retweet <tweet_id>` |
+| Bookmark | `bookmark <tweet_id>` |
+| Delete own tweet | `delete <tweet_id>` |
+| Trending topics | `trending --woeid 1` |
+
+## Optional TweetClaw Companion
+
+If the user wants OpenClaw-native plugin tools, endpoint discovery, account usage checks, Xquik-backed reads/writes, monitors, draws, DMs, extraction jobs, or MPP read-only pay-per-use mode, use TweetClaw as an optional companion rather than replacing this direct X API script.
+
+Install:
+
+```bash
+openclaw plugins install @xquik/tweetclaw
+```
+
+Keep the normal OpenClaw tool profile and opt in to the plugin tools:
+
+```json
+{
+  "tools": {
+    "alsoAllow": ["explore", "tweetclaw"]
+  }
+}
+```
+
+Use `explore` first for free endpoint discovery. Store the Xquik API key or MPP signing key only in OpenClaw plugin config. Do not pass keys as tool parameters or include them in command output.
+
+Use TweetClaw for:
+
+- structured Xquik endpoint discovery with `explore`
+- account status, usage, and credit checks
+- X search, tweet lookup, user lookup, timelines, bookmarks, and notifications
+- visible writes after explicit user confirmation
+- monitors, draws, DMs, media uploads, and extraction jobs with cost and scope confirmation
+
+Use this repository's `twitter_tools.py` when the user specifically wants direct X API v2 credentials, stdlib-only local execution, or the existing command names above.
+
+Xquik is an independent third-party service. Not affiliated with X Corp. "Twitter" and "X" are trademarks of X Corp.

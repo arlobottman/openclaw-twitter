@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-twitter_tools.py — X/Twitter API v2 integration for OpenClaw.
+twitter_tools.py - X/Twitter API v2 integration for OpenClaw.
 Stdlib only. No external dependencies.
 
 Auth:
@@ -11,6 +11,8 @@ Auth:
 Usage: python3 twitter_tools.py <command> [options]
 Run with --help for per-command help.
 """
+
+from __future__ import annotations
 
 import sys
 import os
@@ -30,27 +32,34 @@ import email.utils
 # Auth helpers
 # ---------------------------------------------------------------------------
 
+WRITE_CREDENTIALS = (
+    "TWITTER_API_KEY",
+    "TWITTER_API_SECRET",
+    "TWITTER_ACCESS_TOKEN",
+    "TWITTER_ACCESS_SECRET",
+)
+
+
+def _required_env(*names: str) -> tuple[str, ...]:
+    values = []
+    for name in names:
+        value = os.environ.get(name)
+        if not value:
+            raise EnvironmentError(f"{name} not set")
+        values.append(value)
+    return tuple(values)
+
+
 def _bearer_headers():
-    token = os.environ.get("TWITTER_BEARER_TOKEN")
-    if not token:
-        raise EnvironmentError("TWITTER_BEARER_TOKEN not set")
+    (token,) = _required_env("TWITTER_BEARER_TOKEN")
     return {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
 
 def _oauth1_headers(method: str, url: str, params: dict | None = None):
     """Build OAuth 1.0a Authorization header for write operations."""
-    api_key        = os.environ.get("TWITTER_API_KEY")
-    api_secret     = os.environ.get("TWITTER_API_SECRET")
-    access_token   = os.environ.get("TWITTER_ACCESS_TOKEN")
-    access_secret  = os.environ.get("TWITTER_ACCESS_SECRET")
-    for name, val in [
-        ("TWITTER_API_KEY", api_key),
-        ("TWITTER_API_SECRET", api_secret),
-        ("TWITTER_ACCESS_TOKEN", access_token),
-        ("TWITTER_ACCESS_SECRET", access_secret),
-    ]:
-        if not val:
-            raise EnvironmentError(f"{name} not set")
+    api_key, api_secret, access_token, access_secret = _required_env(
+        *WRITE_CREDENTIALS
+    )
 
     nonce     = secrets.token_hex(16)
     timestamp = str(int(time.time()))
@@ -145,12 +154,17 @@ def _delete(path: str) -> dict:
         raise RuntimeError(f"HTTP {e.code}: {body}") from e
 
 
+def _current_user_id() -> str:
+    """Return the authenticated user's ID using OAuth user context."""
+    result = _get("/users/me", auth="oauth")
+    return result["data"]["id"]
+
+
 def _upload_media(image_path: str) -> str:
     """Upload media via v1.1 endpoint (still required for media uploads). Returns media_id_string."""
-    api_key      = os.environ.get("TWITTER_API_KEY")
-    api_secret   = os.environ.get("TWITTER_API_SECRET")
-    access_token = os.environ.get("TWITTER_ACCESS_TOKEN")
-    access_secret= os.environ.get("TWITTER_ACCESS_SECRET")
+    api_key, api_secret, access_token, access_secret = _required_env(
+        *WRITE_CREDENTIALS
+    )
 
     upload_url = "https://upload.twitter.com/1.1/media/upload.json"
 
@@ -195,7 +209,7 @@ def _upload_media(image_path: str) -> str:
     oauth_params["oauth_signature"] = base64.b64encode(sig).decode()
 
     auth_header = "OAuth " + ", ".join(
-        f'{urllib.parse.quote(k, safe="")}={urllib.parse.quote(str(v), safe="")}'
+        f'{urllib.parse.quote(k, safe="")}="{urllib.parse.quote(str(v), safe="")}"'
         for k, v in sorted(oauth_params.items())
     )
 
@@ -275,13 +289,12 @@ def cmd_search(args):
 
 def cmd_mentions(args):
     """Fetch mentions for the authenticated user."""
-    me = _get("/users/me", auth="bearer")
-    user_id = me["data"]["id"]
+    user_id = _current_user_id()
     params = {
         "max_results":  args.max_results,
         "tweet.fields": "created_at,author_id,public_metrics",
     }
-    result = _get(f"/users/{user_id}/mentions", params, auth="bearer")
+    result = _get(f"/users/{user_id}/mentions", params, auth="oauth")
     print(json.dumps(result, indent=2))
     return result
 
@@ -296,7 +309,7 @@ def cmd_user(args):
         result = _get("/users/by", params)
     else:
         params = {"user.fields": "description,public_metrics,created_at,location"}
-        result = _get("/users/me", params)
+        result = _get("/users/me", params, auth="oauth")
     print(json.dumps(result, indent=2))
     return result
 
@@ -307,8 +320,7 @@ def cmd_followers(args):
         lookup = _get("/users/by", {"usernames": args.username})
         user_id = lookup["data"][0]["id"]
     else:
-        me = _get("/users/me")
-        user_id = me["data"]["id"]
+        user_id = _current_user_id()
 
     endpoint = "followers" if args.type == "followers" else "following"
     params = {
@@ -322,8 +334,7 @@ def cmd_followers(args):
 
 def cmd_like(args):
     """Like a tweet."""
-    me = _get("/users/me")
-    user_id = me["data"]["id"]
+    user_id = _current_user_id()
     result = _post(f"/users/{user_id}/likes", {"tweet_id": args.tweet_id})
     print(json.dumps(result, indent=2))
     return result
@@ -331,8 +342,7 @@ def cmd_like(args):
 
 def cmd_retweet(args):
     """Retweet a tweet."""
-    me = _get("/users/me")
-    user_id = me["data"]["id"]
+    user_id = _current_user_id()
     result = _post(f"/users/{user_id}/retweets", {"tweet_id": args.tweet_id})
     print(json.dumps(result, indent=2))
     return result
@@ -340,8 +350,7 @@ def cmd_retweet(args):
 
 def cmd_bookmark(args):
     """Bookmark a tweet."""
-    me = _get("/users/me")
-    user_id = me["data"]["id"]
+    user_id = _current_user_id()
     result = _post(f"/users/{user_id}/bookmarks", {"tweet_id": args.tweet_id})
     print(json.dumps(result, indent=2))
     return result
@@ -358,10 +367,7 @@ def cmd_trending(args):
     """Fetch trending topics for a WOEID (default: worldwide=1)."""
     # Trending is still v1.1 only
     woeid     = args.woeid
-    api_key   = os.environ.get("TWITTER_API_KEY")
-    api_secret= os.environ.get("TWITTER_API_SECRET")
-    at        = os.environ.get("TWITTER_ACCESS_TOKEN")
-    ats       = os.environ.get("TWITTER_ACCESS_SECRET")
+    api_key, api_secret, at, ats = _required_env(*WRITE_CREDENTIALS)
 
     trend_url = f"https://api.twitter.com/1.1/trends/place.json?id={woeid}"
 
